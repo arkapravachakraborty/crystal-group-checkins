@@ -10,15 +10,19 @@ import {
   Clock,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   Sparkles,
   Users,
   ClipboardCheck,
+  Check,
+  X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { EMPLOYEES } from "@/lib/users";
 import { useAuth } from "@/lib/auth";
+import type { CoachFeedbackResponse } from "@/types/ai";
 import {
   formatMonth,
   formatTimestamp,
@@ -55,6 +59,13 @@ export function ManagerDashboard() {
   const [comment, setComment] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // AI Feedback Coach state
+  const [isEnhancing, setIsEnhancing] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuggestion, setAiSuggestion] =
+    useState<CoachFeedbackResponse | null>(null);
+  const [previousDraft, setPreviousDraft] = useState<string | null>(null);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -152,14 +163,83 @@ export function ManagerDashboard() {
 
   const existingReviewForSelection = reviewedMapForMonth.get(selectedEmployeeId);
 
-  // TODO: Wire in a free AI API (e.g., Gemini, Groq, or Hugging Face) to polish
-  // and expand the manager's raw check-in notes into constructive, actionable feedback.
-  // Example flow:
-  //   1. Send { employeeName, month, scores, rawComment: comment } to `/api/enhance-feedback`
-  //   2. Show a loading spinner on this button while awaiting the response
-  //   3. Replace `comment` with the AI-enhanced version (and allow undo)
-  const handleEnhanceFeedbackWithAI = () => {
-    // Intentionally a no-op placeholder until the AI endpoint is connected.
+  const clearAiState = useCallback(() => {
+    setAiError(null);
+    setAiSuggestion(null);
+    setPreviousDraft(null);
+  }, []);
+
+  const handleEnhanceFeedbackWithAI = async () => {
+    const draft = comment.trim();
+    if (draft.length < 3) {
+      setAiError("Write at least a brief draft note before enhancing with AI.");
+      return;
+    }
+
+    setIsEnhancing(true);
+    setAiError(null);
+    setAiSuggestion(null);
+
+    try {
+      const response = await fetch("/api/ai/coach-feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          employeeName: selectedEmployee.name,
+          month: selectedMonth,
+          scores: {
+            outputQuality,
+            attendance,
+            teamwork,
+          },
+          draftComment: draft,
+        }),
+      });
+
+      const data = (await response.json()) as Partial<CoachFeedbackResponse> & {
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setAiError(
+          data.error ||
+            (response.status === 429
+              ? "Rate limit reached. Please wait a moment and try again."
+              : "Could not enhance feedback. Please try again.")
+        );
+        return;
+      }
+
+      if (!data.rewrittenComment || !data.coachingNote) {
+        setAiError("Received an incomplete suggestion from AI. Please retry.");
+        return;
+      }
+
+      setAiSuggestion({
+        rewrittenComment: data.rewrittenComment,
+        coachingNote: data.coachingNote,
+      });
+    } catch {
+      setAiError("Network error while contacting the AI Feedback Coach.");
+    } finally {
+      setIsEnhancing(false);
+    }
+  };
+
+  const handleUseAiSuggestion = () => {
+    if (!aiSuggestion) return;
+    setPreviousDraft(comment);
+    setComment(aiSuggestion.rewrittenComment);
+    setAiSuggestion(null);
+    setAiError(null);
+    setFormError(null);
+  };
+
+  const handleRevertDraft = () => {
+    if (previousDraft === null) return;
+    setComment(previousDraft);
+    setPreviousDraft(null);
+    setAiError(null);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -215,6 +295,7 @@ export function ManagerDashboard() {
     setOutputQuality(4);
     setAttendance(4);
     setTeamwork(4);
+    clearAiState();
 
     setToast({
       type: "success",
@@ -446,6 +527,7 @@ export function ManagerDashboard() {
                         onClick={() => {
                           setSelectedEmployeeId(emp.id);
                           setFormError(null);
+                          clearAiState();
                         }}
                         className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${
                           isSelected
@@ -535,6 +617,7 @@ export function ManagerDashboard() {
                         onChange={(e) => {
                           setSelectedEmployeeId(e.target.value);
                           setFormError(null);
+                          clearAiState();
                         }}
                         disabled={isSubmitting}
                         className="h-10 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-white pr-9 pl-3 text-sm font-medium text-slate-900 transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
@@ -632,32 +715,112 @@ export function ManagerDashboard() {
                     onChange={(e) => {
                       setComment(e.target.value);
                       if (formError) setFormError(null);
+                      if (aiError) setAiError(null);
                     }}
                     disabled={isSubmitting}
                     placeholder={`Share specific wins, growth areas, and focus points for ${selectedEmployee.name}…`}
                     className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   />
 
-                  {/* AI Placeholder Hook */}
+                  {/* AI Feedback Coach Action Bar */}
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled
-                      onClick={handleEnhanceFeedbackWithAI}
-                      title="AI feedback enhancement coming soon"
-                      className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-dashed border-indigo-200 bg-indigo-50/50 px-3 py-1.5 text-xs font-medium text-indigo-700/80 opacity-85"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-                      <span>Enhance Feedback with AI</span>
-                      <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
-                        Coming Soon
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={
+                          isEnhancing ||
+                          isSubmitting ||
+                          comment.trim().length < 3
+                        }
+                        onClick={() => void handleEnhanceFeedbackWithAI()}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-55"
+                      >
+                        {isEnhancing ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                            <span>Enhancing…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                            <span>Enhance Feedback with AI</span>
+                          </>
+                        )}
+                      </button>
+
+                      {previousDraft !== null && (
+                        <button
+                          type="button"
+                          onClick={handleRevertDraft}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Revert</span>
+                        </button>
+                      )}
+                    </div>
 
                     <span className="text-[11px] text-slate-400">
                       {comment.trim().length} characters
                     </span>
                   </div>
+
+                  {/* Inline AI Error */}
+                  {aiError && (
+                    <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                      <span>{aiError}</span>
+                    </div>
+                  )}
+
+                  {/* AI Suggestion Preview Card */}
+                  {aiSuggestion && (
+                    <div className="mt-3 rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-sky-50/40 p-4 shadow-xs">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-800">
+                          <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                          <span>Suggested Rewrite</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAiSuggestion(null)}
+                          aria-label="Dismiss AI suggestion"
+                          className="cursor-pointer rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <p className="text-sm leading-relaxed text-slate-800">
+                        {aiSuggestion.rewrittenComment}
+                      </p>
+
+                      <p className="mt-2.5 rounded-lg border border-indigo-100 bg-white/80 px-3 py-2 text-xs text-slate-600">
+                        <span className="font-semibold text-indigo-700">
+                          Coaching note:{" "}
+                        </span>
+                        {aiSuggestion.coachingNote}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleUseAiSuggestion}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Use this version</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAiSuggestion(null)}
+                          className="inline-flex cursor-pointer items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                        >
+                          Keep my draft
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {formError && (
