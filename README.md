@@ -2,7 +2,7 @@
 
 An internal performance check-in portal for **Crystal Group** that helps one manager run structured monthly reviews for a 20-person team—with live completion tracking, Supabase persistence, and an employee self-service score timeline. Server-side Google Gemini integration turns rough manager notes into constructive feedback and distills multi-month history into concise growth summaries without altering raw scores.
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Replace_URL-4f46e5?style=flat-square)](https://your-live-demo-url.vercel.app)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-4f46e5?style=flat-square)](https://crystal-group-checkins.vercel.app)
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?style=flat-square&logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.3-06b6d4?style=flat-square&logo=tailwindcss&logoColor=white)
